@@ -3,6 +3,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import React, { useLayoutEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Button,
   ListRenderItem,
   Modal,
@@ -17,15 +19,17 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useContactData } from "../../../hooks/useContactData";
 import { Contact, ContactSection, ContactTag } from "../../../types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { deleteContactById, getAllContacts } from "@/apis/apiContact";
 
 // --- Helper functions ---
 const getTagColor = (tag: ContactTag) => {
   switch (tag) {
-    case ContactTag.Family:
+    case ContactTag.FAMILY:
       return "#FF3B30";
-    case ContactTag.Friend:
+    case ContactTag.FRIEND:
       return "#34C759";
-    case ContactTag.Colleague:
+    case ContactTag.COLLEAGUE:
       return "#007AFF";
     default:
       return "#8E8E93";
@@ -70,13 +74,10 @@ const processContacts = (
 export default function ContactListScreen() {
   const navigation = useNavigation();
   const router = useRouter();
-
-  const { contacts, deleteContact } = useContactData();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [modalVisible, setModalVisible] = useState(false);
-  const [selectedContactId, setSelectedContactId] = useState<string | null>(
-    null
-  );
+  const [selectedContactId, setSelectedContactId] = useState<number>(0);
 
   // Giả lập refresh khi quay lại tab
   const [refresh, setRefresh] = React.useState(0);
@@ -86,13 +87,35 @@ export default function ContactListScreen() {
     }, [])
   );
 
-  // Sử dụng useMemo để tối ưu việc lọc và nhóm
+  const {
+    data: contactsQuery,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryFn: async () => {
+      const response = await getAllContacts();
+      return response.data;
+    },
+    queryKey: ["contacts"],
+  });
+
+  const { mutate: deleteContactMutation } = useMutation({
+    mutationFn: () => deleteContactById(selectedContactId),
+    mutationKey: ["deleteContact"],
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      Alert.alert("Thành công", "Xóa liên hệ thành công!");
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể xóa liên hệ!");
+    },
+  });
+
   const contactSections = useMemo(
-    () => processContacts(contacts, searchQuery),
-    [contacts, searchQuery, refresh] // Thêm refresh vào dependency
+    () => processContacts(contactsQuery || [], searchQuery),
+    [contactsQuery, searchQuery]
   );
 
-  // Thêm nút "Thêm mới" (+) vào header
   useLayoutEffect(() => {
     navigation.setOptions({
       headerTitle: "Danh bạ",
@@ -110,17 +133,14 @@ export default function ContactListScreen() {
   }, [navigation, router]);
 
   // --- Các hàm xử lý giao diện (UI-only) ---
-  const openDeleteModal = (id: string) => {
+  const openDeleteModal = (id: number) => {
     setSelectedContactId(id);
     setModalVisible(true);
   };
 
   const handleDelete = () => {
-    if (selectedContactId) {
-      deleteContact(selectedContactId); // Cập nhật state chung
-    }
+    deleteContactMutation();
     setModalVisible(false);
-    setSelectedContactId(null);
   };
 
   // Component render item cho SectionList
@@ -167,6 +187,23 @@ export default function ContactListScreen() {
     </TouchableOpacity>
   );
 
+  // Xử lý trạng thái loading
+  if (isLoading) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+                <ActivityIndicator size="large" />     {" "}
+      </View>
+    );
+  } // Xử lý trạng thái lỗi
+
+  if (isError) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+        <Text>Lỗi khi tải danh bạ.</Text>
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Thanh tìm kiếm */}
@@ -187,7 +224,7 @@ export default function ContactListScreen() {
 
       <SectionList
         sections={contactSections}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item.id.toString()}
         renderItem={renderContactItem}
         renderSectionHeader={({ section: { title } }) => (
           <Text style={styles.sectionHeader}>{title}</Text>

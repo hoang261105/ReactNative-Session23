@@ -1,57 +1,216 @@
-// app/(tabs)/(contacts)/add.tsx
-import { yupResolver } from "@hookform/resolvers/yup";
-import { useRouter } from "expo-router";
-import React from "react";
-import { useForm } from "react-hook-form";
-import * as yup from "yup";
-import ContactForm from "../../../components/ContactForm";
-import { useContactData } from "../../../hooks/useContactData";
-import { ContactFormData, ContactTag } from "../../../types";
+import React, { useState, useLayoutEffect } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  SafeAreaView,
+  Alert,
+  Platform,
+} from "react-native";
+import { Picker } from "@react-native-picker/picker";
+import { useNavigation, useRouter } from "expo-router";
+import { Contact, ContactFormData, ContactTag } from "../../../types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { addContact, getAllContacts } from "@/apis/apiContact";
 
-// Regex đơn giản cho SĐT Việt Nam
-const phoneRegExp = /^(0|\+84)[3|5|7|8|9|1[2|6|8|9]]+([0-9]{8})$/;
-
-// Định nghĩa schema validation
-const schema = yup.object().shape({
-  name: yup
-    .string()
-    .required("Tên là bắt buộc")
-    .min(3, "Tên phải có ít nhất 3 ký tự"),
-  phone: yup
-    .string()
-    .required("SĐT là bắt buộc")
-    .matches(phoneRegExp, "Số điện thoại không hợp lệ"),
-  tag: yup.string().oneOf(Object.values(ContactTag)).required(),
-});
+function validateVietnamesePhoneNumber(phone: string) {
+  return String(phone).match(/^(0|\+84|84)[35789]\d{8}$/);
+}
 
 export default function AddContactScreen() {
   const router = useRouter();
-  const { addContact } = useContactData();
+  const queryClient = useQueryClient();
+  const [inputValue, setInputValue] = useState<ContactFormData>({
+    name: "",
+    phone: "",
+    tag: "" as ContactTag,
+  });
+
+  const [error, setError] = useState({
+    name: "",
+    phone: "",
+    tag: "",
+  });
+
   const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<ContactFormData>({
-    resolver: yupResolver(schema),
-    defaultValues: {
-      name: "",
-      phone: "",
-      tag: ContactTag.Friend,
+    data: contactsQuery,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryFn: async () => {
+      const response = await getAllContacts();
+      return response.data;
+    },
+    queryKey: ["contacts"],
+  });
+
+  const { mutate: addContactMutation } = useMutation({
+    mutationFn: (formData: ContactFormData) => addContact(formData),
+    mutationKey: ["addContact"],
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["contacts"] }),
+        Alert.alert("Thành công", "Thêm liên hệ thành công!");
+      setInputValue({
+        name: "",
+        phone: "",
+        tag: "" as ContactTag,
+      });
+      if (router.canGoBack()) {
+        router.back();
+      }
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể thêm công việc. Vui lòng thử lại!");
     },
   });
 
-  // Giả lập hàm submit
-  const onSubmit = (data: ContactFormData) => {
-    console.log("Dữ liệu thêm mới (UI-only):", data);
-    addContact(data); // Cập nhật state chung
-    router.back();
+  const handleSubmit = () => {
+    let isValid = true;
+
+    const newError = {
+      name: "",
+      phone: "",
+      tag: "",
+    };
+
+    const existingContact = contactsQuery.find(
+      (contact: Contact) => contact.phone === inputValue.phone
+    );
+
+    if (!inputValue.name) {
+      newError.name = "Tên liên hệ không được để trống!";
+      isValid = false;
+    }
+
+    if (!inputValue.phone) {
+      newError.phone = "Số điện thoại không được để trống!";
+      isValid = false;
+    } else if (!validateVietnamesePhoneNumber(inputValue.phone)) {
+      newError.phone = "Số điện thoại không hợp lệ!";
+      isValid = false;
+    } else if (existingContact) {
+      newError.phone = "Số điện thoại đã tồn tại!";
+      isValid = false;
+    }
+
+    if (!inputValue.tag) {
+      newError.tag = "Vui lòng chọn tag!";
+      isValid = false;
+    }
+
+    setError(newError);
+
+    if (!isValid) return;
+
+    addContactMutation(inputValue);
+  };
+
+  const handleChange = (field: string, value: any) => {
+    setInputValue({
+      ...inputValue,
+      [field]: value,
+    });
   };
 
   return (
-    <ContactForm
-      control={control}
-      errors={errors}
-      onSubmit={handleSubmit(onSubmit)}
-    />
+    <View style={styles.container}>
+      <View style={styles.formContainer}>
+        <Text style={styles.label}>Tên liên hệ</Text>
+        <TextInput
+          style={styles.input}
+          value={inputValue.name}
+          onChangeText={(text) => handleChange("name", text)}
+          placeholder="Nhập tên liên hệ"
+          autoCapitalize="words"
+        />
+        {error.name && <Text style={styles.error}>{error.name}</Text>}
+
+        <Text style={styles.label}>Số điện thoại</Text>
+        <TextInput
+          style={styles.input}
+          value={inputValue.phone}
+          onChangeText={(text) => handleChange("phone", text)}
+          placeholder="Nhập số điện thoại"
+          keyboardType="phone-pad"
+        />
+        {error.phone && <Text style={styles.error}>{error.phone}</Text>}
+
+        <Text style={styles.label}>Thẻ (Tag)</Text>
+        <View style={styles.pickerContainer}>
+          <Picker
+            selectedValue={inputValue.tag}
+            onValueChange={(text) => handleChange("tag", text)}
+            style={styles.picker}
+          >
+            <Picker.Item label="Chọn tag" value="" />
+            <Picker.Item label="Bạn bè" value={ContactTag.FRIEND} />
+            <Picker.Item label="Gia đình" value={ContactTag.FAMILY} />
+            <Picker.Item label="Đồng nghiệp" value={ContactTag.COLLEAGUE} />
+            <Picker.Item label="Khác" value={ContactTag.OTHER} />
+          </Picker>
+        </View>
+        {error.tag && <Text style={styles.error}>{error.tag}</Text>}
+
+        <TouchableOpacity style={styles.button} onPress={handleSubmit}>
+          <Text style={styles.buttonText}>THÊM MỚI</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#FFFFFF",
+  },
+  formContainer: {
+    padding: 20,
+  },
+  label: {
+    fontSize: 16,
+    fontWeight: "500",
+    color: "#333",
+    marginBottom: 8,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: Platform.OS === "ios" ? 14 : 10,
+    fontSize: 16,
+    marginBottom: 20,
+    backgroundColor: "#F9F9F9",
+  },
+  pickerContainer: {
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+    borderRadius: 8,
+    marginBottom: 25,
+    backgroundColor: "#F9F9F9",
+    justifyContent: "center",
+  },
+  picker: {
+    width: "100%",
+    height: Platform.OS === "ios" ? undefined : 50,
+  },
+  button: {
+    backgroundColor: "#007AFF",
+    padding: 15,
+    borderRadius: 8,
+    alignItems: "center",
+    marginTop: 10,
+  },
+  buttonText: {
+    color: "white",
+    fontSize: 16,
+    fontWeight: "bold",
+  },
+  error: {
+    fontSize: 14,
+    color: "red",
+  },
+});

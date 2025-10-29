@@ -1,7 +1,9 @@
 // hooks/useContactData.ts
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MOCK_CONTACTS } from "../constants/MockData";
 import { Contact } from "../types";
+import { useQuery } from "@tanstack/react-query";
+import { getAllContacts } from "@/apis/apiContact";
 
 // Dữ liệu fix cứng ban đầu
 let internalContacts: Contact[] = MOCK_CONTACTS;
@@ -9,7 +11,7 @@ let internalContacts: Contact[] = MOCK_CONTACTS;
 // Đây là một "giả-singleton" hook để giữ state khi chuyển tab
 // Trong app thật, bạn sẽ dùng Context, Zustand, Redux...
 export const useContactData = () => {
-  const [contacts, setContacts] = useState<Contact[]>(internalContacts);
+  const [contacts, setContacts] = useState<Contact[]>([]);
 
   const updateContact = (updatedContact: Contact) => {
     internalContacts = internalContacts.map((c) =>

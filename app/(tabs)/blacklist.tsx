@@ -1,7 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React from "react";
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
   StyleSheet,
   Text,
@@ -10,13 +12,34 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useContactData } from "../../hooks/useContactData";
+import { getContactBlocked, updateToggleBlock } from "@/apis/apiContact";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export default function BlacklistScreen() {
+  const queryClient = useQueryClient();
+  const router = useRouter();
   // Sử dụng hook chung
-  const { contacts, toggleBlockStatus } = useContactData();
+  const { data: contactsQuery, isLoading } = useQuery({
+    queryFn: async () => {
+      const response = await getContactBlocked();
+      return response.data;
+    },
+    queryKey: ["contactBlocked"],
+  });
 
-  // Lọc danh sách bị chặn
-  const blockedContacts = contacts.filter((c) => c.isBlocked);
+  const { mutate: toggleBlockStatus } = useMutation({
+    mutationFn: (id: number) => updateToggleBlock(id),
+    mutationKey: ["updateToggleBlocked"],
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["contactBlocked"] });
+      Alert.alert("Thành công", "Bỏ chặn liên hệ thành công!");
+      router.back();
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể chặn liên hệ này!");
+    },
+  });
 
   // Giả lập refresh khi quay lại tab
   const [refresh, setRefresh] = React.useState(0);
@@ -26,23 +49,30 @@ export default function BlacklistScreen() {
     }, [])
   );
 
-  const handleUnblock = (id: string) => {
-    // Đây là UI-only, ta chỉ gọi hàm từ hook
+  const handleUnblock = (id: number) => {
     toggleBlockStatus(id);
     console.log(`Bỏ chặn (UI-only) cho ID: ${id}`);
   };
 
+  if (isLoading) {
+    return (
+      <View style={[styles.container, styles.emptyContainer]}>
+        <ActivityIndicator size="large" color="#007AFF" />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      {blockedContacts.length === 0 ? (
+      {(contactsQuery || []).length === 0 ? (
         <View style={styles.emptyContainer}>
           <Ionicons name="shield-outline" size={60} color="#ccc" />
           <Text style={styles.emptyText}>Danh sách đen trống</Text>
         </View>
       ) : (
         <FlatList
-          data={blockedContacts}
-          keyExtractor={(item) => item.id}
+          data={contactsQuery || []}
+          keyExtractor={(item) => item.id.toString()}
           renderItem={({ item }) => (
             <View style={styles.itemContainer}>
               <View>

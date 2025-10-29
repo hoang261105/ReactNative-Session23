@@ -1,5 +1,5 @@
 // app/(tabs)/(contacts)/[id].tsx
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
@@ -11,14 +11,16 @@ import {
 } from "react-native";
 import { useContactData } from "../../../hooks/useContactData";
 import { ContactTag } from "../../../types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getContactById, updateToggleBlock } from "@/apis/apiContact";
 
 const getTagColor = (tag: ContactTag) => {
   switch (tag) {
-    case ContactTag.Family:
+    case ContactTag.FAMILY:
       return "#FF3B30";
-    case ContactTag.Friend:
+    case ContactTag.FRIEND:
       return "#34C759";
-    case ContactTag.Colleague:
+    case ContactTag.COLLEAGUE:
       return "#007AFF";
     default:
       return "#8E8E93";
@@ -26,44 +28,47 @@ const getTagColor = (tag: ContactTag) => {
 };
 
 export default function ContactDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { contacts, toggleBlockStatus } = useContactData();
+  const { id } = useLocalSearchParams();
+  const queryClient = useQueryClient();
+  const router = useRouter();
 
-  // Tìm contact từ state chung
-  const contact = contacts.find((p) => p.id === id);
-  const [isBlocked, setIsBlocked] = useState(contact?.isBlocked || false);
+  const { data: contact } = useQuery({
+    queryFn: async () => {
+      const response = await getContactById(+id);
+      return response.data;
+    },
+    queryKey: ["contact"],
+    enabled: !!id,
+  });
 
-  // Cập nhật state của switch nếu data chung thay đổi
-  useEffect(() => {
-    setIsBlocked(contact?.isBlocked || false);
-  }, [contact]);
+  const { mutate: updateToggleBlocked } = useMutation({
+    mutationFn: () => updateToggleBlock(+id),
+    mutationKey: ["updateToggleBlocked"],
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["contactBlocked"] });
+      Alert.alert("Thành công", "Chặn liên hệ thành công!");
+      router.back();
+    },
+    onError: () => {
+      Alert.alert("Lỗi", "Không thể chặn liên hệ này!");
+    },
+  });
 
   const onToggleSwitch = () => {
-    if (!contact) return;
-
-    // UI-only logic
-    const newState = !isBlocked;
-    setIsBlocked(newState); // Cập nhật UI ngay lập tức
-    toggleBlockStatus(contact.id); // Cập nhật state chung
-
-    Alert.alert(
-      newState ? "Đã chặn" : "Đã bỏ chặn",
-      `${contact.name} đã được ${
-        newState ? "thêm vào" : "xóa khỏi"
-      } danh sách đen.`
-    );
+    updateToggleBlocked();
   };
 
   if (!contact) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={styles.container}>
         <Text style={styles.errorText}>Không tìm thấy liên hệ.</Text>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       <View style={styles.content}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{contact.name[0].toUpperCase()}</Text>
@@ -90,7 +95,7 @@ export default function ContactDetailScreen() {
             trackColor={{ false: "#767577", true: "#FF3B30" }}
             thumbColor={"#f4f3f4"}
             onValueChange={onToggleSwitch}
-            value={isBlocked}
+            value={contact.isBlocked}
           />
         </View>
         <Text style={styles.blockDescription}>
@@ -98,7 +103,7 @@ export default function ContactDetailScreen() {
           bạn.
         </Text>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 

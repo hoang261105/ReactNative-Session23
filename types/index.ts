@@ -1,13 +1,13 @@
 // types.ts
 export enum ContactTag {
-  Family = "Gia đình",
-  Friend = "Bạn bè",
-  Colleague = "Đồng nghiệp",
-  Other = "Khác",
+  FAMILY = "FAMILY",
+  FRIEND = "FRIEND",
+  COLLEAGUE = "COLLEAGUE",
+  OTHER = "OTHER",
 }
 
 export interface Contact {
-  id: string;
+  id: number;
   name: string;
   phone: string;
   tag: ContactTag;
